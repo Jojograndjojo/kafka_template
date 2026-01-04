@@ -1,5 +1,6 @@
 from confluent_kafka import Producer, Consumer, KafkaException, KafkaError
 
+
 class KafkaTemplateClient:
     def __init__(self, config):
         """
@@ -8,10 +9,10 @@ class KafkaTemplateClient:
                 Must include 'bootstrap.servers' and security configs.
         """
         self.config = config.copy()
-        
+
         # Producer instance
         self.producer = Producer(self.config)
-        
+
         # Consumer instance (lazy init or init here?)
         # For simplicity, we create independent instances or shared config.
         # Consumer requires group.id, Publisher might not.
@@ -22,6 +23,7 @@ class KafkaTemplateClient:
         """
         Publish a message to a topic.
         """
+
         def delivery_report(err, msg):
             if err is not None:
                 print(f"Message delivery failed: {err}")
@@ -43,10 +45,10 @@ class KafkaTemplateClient:
         """
         if not self.consumer:
             # Create consumer only if needed, ensuring group.id is in config
-            if 'group.id' not in self.config:
+            if "group.id" not in self.config:
                 raise ValueError("group.id must be present in config for Consumer")
             self.consumer = Consumer(self.config)
-        
+
         self.consumer.subscribe(topics)
         self.topics = topics
 
