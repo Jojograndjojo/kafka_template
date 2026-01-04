@@ -34,8 +34,8 @@ class KafkaTemplateClient:
         # We don't flush here strictly unless requested, but to be safe for simple usage:
         self.producer.poll(0)
 
-    def flush(self):
-        self.producer.flush()
+    def flush(self, timeout=-1):
+        self.producer.flush(timeout)
 
     def subscribe(self, topics):
         """

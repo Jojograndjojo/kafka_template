@@ -30,8 +30,8 @@ This starts a single-node Kafka cluster listening on `localhost:9094`.
 
 **Users** are defined in `config/kafka_server_jaas.conf`.
 
-- `admin` / `admin-secret` (Super User)
-- `user` / `password` (Standard User)
+- `admin` / `admin-secret` (Super User) - Defined in static JAAS file.
+- `user` / `password` (Standard User) - Defined via SCRAM (see Integration Tests).
 
 **Ports**:
 
@@ -85,11 +85,19 @@ poetry run pytest tests/test_integration.py
 ## Security Details
 
 - **Inter-Broker Protocol**: PLAIN (Internal).
-- **Client Protocol**: SASL_PLAINTEXT (PLAIN mechanism).
+- **Client Protocol**: SASL_PLAINTEXT (SCRAM-SHA-256 or PLAIN mechanism).
 - **Authorization**: `StandardAuthorizer`.
-- **Super Users**: `admin` and `ANONYMOUS` (Internal Controller Listener usage).
+- **Super Users**: `admin` and `ANONYMOUS` (Required for internal Controller communication in this specific Docker setup).
 
-To add more users, edit `config/kafka_server_jaas.conf` and restart the container.
+### Managing Users (SCRAM)
+
+Users are managed via the Kafka Admin API (or CLI `kafka-configs`).
+See `tests/test_integration.py` for a programmatic example using Python.
+
+### Managing ACLs
+
+ACLs are managed via the Kafka Admin API (or CLI `kafka-acls`).
+Permissions can be granted to specific Users for specific Topics.
 
 ## Troubleshooting
 

@@ -2,11 +2,10 @@ import pytest
 import time
 import subprocess
 import uuid
-from confluent_kafka import Producer, Consumer, KafkaException
-from confluent_kafka.admin import AdminClient, NewTopic, NewPartitions, AclBinding, ResourceType, ResourcePatternType, AclOperation, AclPermissionType
+from confluent_kafka.admin import AdminClient, AclBinding, ResourceType, ResourcePatternType, AclOperation, AclPermissionType, ScramMechanism, UserScramCredentialUpsertion, ScramCredentialInfo, NewTopic
 
 # Constants matching docker-compose
-BOOTSTRAP_SERVERS = "localhost:9094"
+BOOTSTRAP_SERVERS = "127.0.0.1:29094"
 ADMIN_CONFIG = {
     'bootstrap.servers': BOOTSTRAP_SERVERS,
     'security.protocol': 'SASL_PLAINTEXT',
@@ -17,7 +16,7 @@ ADMIN_CONFIG = {
 USER_CONFIG = {
     'bootstrap.servers': BOOTSTRAP_SERVERS,
     'security.protocol': 'SASL_PLAINTEXT',
-    'sasl.mechanism': 'PLAIN',
+    'sasl.mechanism': 'SCRAM-SHA-256',
     'sasl.username': 'user',
     'sasl.password': 'password',
     'group.id': 'test-group',
@@ -44,12 +43,30 @@ def test_authorized_publish_subscribe(kafka_stack):
     
     # 1. Admin creates topic and ACLs
     admin = AdminClient(ADMIN_CONFIG)
-    
+
+    # Create SCRAM Credentials for 'user'
+    # This effectively registers the user in Kafka's internal user database
+    # Note: ScramCredentialInfo requires mechanism and iterations
+    credential_info = ScramCredentialInfo(ScramMechanism.SCRAM_SHA_256, 4096)
+    upsertion = UserScramCredentialUpsertion(
+        "user", 
+        credential_info, 
+        "password".encode('utf-8')
+    )
+    fs = admin.alter_user_scram_credentials([upsertion])
+    for u, f in fs.items():
+        try:
+            f.result(timeout=10)
+            print(f"User {u} created/updated with SCRAM-SHA-256")
+        except Exception as e:
+            pytest.fail(f"Failed to create user credentials: {e}")
+
+
     # Create Topic
     fs = admin.create_topics([NewTopic(topic, num_partitions=1, replication_factor=1)])
     for t, f in fs.items():
         try:
-            f.result()  # The result itself is None
+            f.result(timeout=10)  # The result itself is None
             print(f"Topic {topic} created")
         except Exception as e:
             pytest.fail(f"Failed to create topic: {e}")
@@ -69,13 +86,13 @@ def test_authorized_publish_subscribe(kafka_stack):
     fs = admin.create_acls([acl_binding, acl_binding_group])
     for a, f in fs.items():
         try:
-            f.result()
+            f.result(timeout=10)
             print(f"ACL created for {a}")
         except Exception as e:
             pytest.fail(f"Failed to create ACL: {e}")
 
-    # Allow some propagation time for ACLs
-    time.sleep(2)
+    # Allow some propagation time for ACLs and SCRAM credentials
+    time.sleep(10)
 
     # 2. User publishes message (using our Wrapper - to be implemented)
     # Importing here to verify it exists
@@ -87,7 +104,7 @@ def test_authorized_publish_subscribe(kafka_stack):
     
     # Publish
     client.publish(topic, key=message_key, value=message_value)
-    client.flush()
+    client.flush(10.0)
 
     # 3. User subscribes and consumes
     # We use a raw consumer or the client if it supports it. Let's assume client supports it.
