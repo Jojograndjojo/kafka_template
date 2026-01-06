@@ -9,6 +9,7 @@ package-mode = false
 python = ">=3.11,<3.13"
 confluent-kafka = "^2.8.0"
 pytest = "^9.0.2"
+pyyaml = "^6.0.3"
 
 
 [build-system]

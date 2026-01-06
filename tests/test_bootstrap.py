@@ -1,7 +1,7 @@
 from typing import Tuple
 import unittest
 from bootstrap.admin import (
-    create_admin_client,
+    create_user,
     create_topic,
     create_acls,
     NewTopic,
@@ -14,6 +14,7 @@ from bootstrap.admin import (
     ScramCredentialInfo,
     ResourcePatternType,
 )
+from confluent_kafka import KafkaException, KafkaError
 from unittest.mock import patch, MagicMock
 
 
@@ -25,61 +26,74 @@ class TestBootstrap(unittest.TestCase):
         self.sasl_username = "test-sasl-username"
         self.sasl_password = "test-sasl-password"
 
+    def _create_mock_future(self, exception=None):
+        future = MagicMock()
+        if exception:
+            future.result.side_effect = exception
+        else:
+            future.result.return_value = None
+        return future
+
+    def _create_kafka_exception(self, error_code):
+        error = MagicMock(spec=KafkaError)
+        error.code.return_value = error_code
+        return KafkaException(error)
+
     @patch("bootstrap.admin.UserScramCredentialUpsertion")
     @patch("bootstrap.admin.ScramCredentialInfo")
-    @patch("bootstrap.admin.AdminClient")
-    def test_create_admin_client(
+    def test_create_user_success(
         self,
-        mock_admin_client,
         mock_scram_credential_info,
         mock_user_scram_credential_upsertion,
     ):
-        user = MagicMock()
-        item = MagicMock()
-        items = [item]
         admin_client = MagicMock()
-        fs = MagicMock()
-        fs.items.return_value = [(user, item)]
-        admin_client.alter_user_scram_credentials.return_value = fs
+        user = MagicMock()
         scram_credential_info = MagicMock()
         upsertion = MagicMock()
 
-        mock_admin_client.return_value = admin_client
         mock_scram_credential_info.return_value = scram_credential_info
         mock_user_scram_credential_upsertion.return_value = upsertion
 
-        returned_admin_client = create_admin_client(
-            bootstrap_servers=self.bootstrap_servers,
-            security_protocol=self.security_protocol,
-            sasl_mechanism=self.sasl_mechanism,
+        # Mock success future
+        fs = {self.sasl_username: self._create_mock_future()}
+        admin_client.alter_user_scram_credentials.return_value = fs
+
+        create_user(
+            admin_client=admin_client,
             sasl_username=self.sasl_username,
             sasl_password=self.sasl_password,
         )
-        mock_admin_client.assert_called_once_with(
-            {
-                "bootstrap.servers": self.bootstrap_servers,
-                "security.protocol": self.security_protocol,
-                "sasl.mechanism": self.sasl_mechanism,
-                "sasl.username": self.sasl_username,
-                "sasl.password": self.sasl_password,
-            }
-        )
+
         mock_scram_credential_info.assert_called_once_with(
             ScramMechanism.SCRAM_SHA_256, 4096
         )
         mock_user_scram_credential_upsertion.assert_called_once_with(
-            "user", scram_credential_info, "password".encode("utf-8")
+            self.sasl_username,
+            scram_credential_info,
+            self.sasl_password.encode("utf-8"),
         )
         admin_client.alter_user_scram_credentials.assert_called_once_with([upsertion])
-        self.assertEqual(returned_admin_client, admin_client)
 
-    def test_create_topic(self):
+    def test_create_user_failure(self):
+        admin_client = MagicMock()
+        # Mock failure future
+        error = Exception("Network Error")
+        fs = {self.sasl_username: self._create_mock_future(exception=error)}
+        admin_client.alter_user_scram_credentials.return_value = fs
+
+        with self.assertRaises(Exception):
+            create_user(
+                admin_client=admin_client,
+                sasl_username=self.sasl_username,
+                sasl_password=self.sasl_password,
+            )
+
+    def test_create_topic_success(self):
         num_partitions = 1
         replication_factor = 1
         topic = "test-topic"
         admin_client = MagicMock()
-        fs = MagicMock()
-        fs.items.return_value = [(topic, MagicMock())]
+        fs = {topic: self._create_mock_future()}
         admin_client.create_topics.return_value = fs
 
         create_topic(
@@ -98,8 +112,46 @@ class TestBootstrap(unittest.TestCase):
             ]
         )
 
+    def test_create_topic_exists(self):
+        num_partitions = 1
+        replication_factor = 1
+        topic = "test-topic"
+        admin_client = MagicMock()
+
+        # Mock TopicAlreadyExists error
+        exception = self._create_kafka_exception(KafkaError.TOPIC_ALREADY_EXISTS)
+        fs = {topic: self._create_mock_future(exception=exception)}
+        admin_client.create_topics.return_value = fs
+
+        # Should NOT raise exception
+        create_topic(
+            admin_client=admin_client,
+            topic=topic,
+            num_partitions=num_partitions,
+            replication_factor=replication_factor,
+        )
+
+    def test_create_topic_failure(self):
+        num_partitions = 1
+        replication_factor = 1
+        topic = "test-topic"
+        admin_client = MagicMock()
+
+        # Mock Unknown error
+        exception = self._create_kafka_exception(KafkaError.UNKNOWN_TOPIC_OR_PART)
+        fs = {topic: self._create_mock_future(exception=exception)}
+        admin_client.create_topics.return_value = fs
+
+        with self.assertRaises(KafkaException):
+            create_topic(
+                admin_client=admin_client,
+                topic=topic,
+                num_partitions=num_partitions,
+                replication_factor=replication_factor,
+            )
+
     @patch("bootstrap.admin.AclBinding")
-    def test_create_acls(self, mock_acl_binding):
+    def test_create_acls_success(self, mock_acl_binding):
         acl_binding = MagicMock()
         mock_acl_binding.return_value = acl_binding
         resource_type = ResourceType.TOPIC
@@ -108,8 +160,8 @@ class TestBootstrap(unittest.TestCase):
         operation = AclOperation.ALL
         permission_type = AclPermissionType.ALLOW
         admin = MagicMock()
-        fs = MagicMock()
-        fs.items.return_value = [(resource_name, MagicMock())]
+
+        fs = {acl_binding: self._create_mock_future()}
         admin.create_acls.return_value = fs
 
         create_acls(

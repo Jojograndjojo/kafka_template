@@ -1,3 +1,4 @@
+import logging
 from confluent_kafka.admin import (
     AdminClient,
     AclBinding,
@@ -10,36 +11,28 @@ from confluent_kafka.admin import (
     ScramCredentialInfo,
     NewTopic,
 )
+from confluent_kafka import KafkaException, KafkaError
+
+logger = logging.getLogger(__name__)
 
 
-def create_admin_client(
-    bootstrap_servers: str,
-    security_protocol: str,
-    sasl_mechanism: str,
+def create_user(
+    admin_client: AdminClient,
     sasl_username: str,
     sasl_password: str,
-) -> AdminClient:
-    admin_client = AdminClient(
-        {
-            "bootstrap.servers": bootstrap_servers,
-            "security.protocol": security_protocol,
-            "sasl.mechanism": sasl_mechanism,
-            "sasl.username": sasl_username,
-            "sasl.password": sasl_password,
-        }
-    )
+) -> None:
     credential_info = ScramCredentialInfo(ScramMechanism.SCRAM_SHA_256, 4096)
     upsertion = UserScramCredentialUpsertion(
-        "user", credential_info, "password".encode("utf-8")
+        sasl_username, credential_info, sasl_password.encode("utf-8")
     )
     fs = admin_client.alter_user_scram_credentials([upsertion])
     for u, f in fs.items():
         try:
             f.result(timeout=10)
-            print(f"User {u} created/updated with SCRAM-SHA-256")
+            logger.info(f"User {u} created/updated with SCRAM-SHA-256")
         except Exception as e:
-            print(f"Failed to create user credentials: {e}")
-    return admin_client
+            logger.error(f"Failed to create user credentials for {u}: {e}")
+            raise e
 
 
 def create_topic(
@@ -60,9 +53,16 @@ def create_topic(
     for t, f in fs.items():
         try:
             f.result(timeout=10)
-            print(f"Topic {topic} created")
+            logger.info(f"Topic {topic} created")
+        except KafkaException as e:
+            if e.args[0].code() == KafkaError.TOPIC_ALREADY_EXISTS:
+                logger.info(f"Topic {topic} already exists")
+            else:
+                logger.error(f"Failed to create topic {topic}: {e}")
+                raise e
         except Exception as e:
-            print(f"Failed to create topic: {e}")
+            logger.error(f"Failed to create topic {topic}: {e}")
+            raise e
 
 
 def create_acls(
@@ -86,6 +86,7 @@ def create_acls(
     for a, f in fs.items():
         try:
             f.result(timeout=10)
-            print(f"ACL created for {a}")
+            logger.info(f"ACL created for {a}")
         except Exception as e:
-            print(f"Failed to create ACL: {e}")
+            logger.error(f"Failed to create ACL for {a}: {e}")
+            raise e

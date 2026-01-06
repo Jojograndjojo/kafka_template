@@ -1,0 +1,31 @@
+genesis_root:
+  bootstrap_servers: ${BOOTSTRAP_SERVERS}
+  security_protocol: PLAINTEXT
+  sasl_mechanism: PLAIN
+  sasl_username: ${SASL_USERNAME}
+  sasl_password: ${SASL_PASSWORD}
+admin:
+  bootstrap_servers: ${BOOTSTRAP_SERVERS}
+  security_protocol: SASL_PLAINTEXT
+  sasl_mechanism: SCRAM-SHA-256
+  sasl_username: ${SASL_USERNAME}
+  sasl_password: ${SASL_PASSWORD}
+topics:
+  - name: topic1
+    num_partitions: 1
+    replication_factor: 1
+  - name: topic2
+    num_partitions: 1
+    replication_factor: 1
+users:
+  - name: user1
+    password: ${SASL_PASSWORD}
+    topics:
+      - name: topic1
+        permissions:
+          - operation: ALL
+            permission_type: ALLOW
+      - name: topic2
+        permissions:
+          - operation: ALL
+            permission_type: ALLOW
