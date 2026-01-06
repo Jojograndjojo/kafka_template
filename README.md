@@ -18,43 +18,45 @@ A secure, containerized Kafka broker template pre-configured with KRaft to remov
 
 ## Quick Start
 
-### 1. Start the Infrastructure
+### 1. Setup Environment
+
+Create a `.env` file with necessary secrets:
 
 ```bash
-docker-compose up -d --wait
+cp .env.example .env
+# Edit .env and set BOOTSTRAP_SERVERS, SASL_USERNAME, SASL_PASSWORD, etc.
 ```
 
-This starts a single-node Kafka cluster listening on `localhost:9094`.
-
-### 2. Configuration
-
-**Users** are defined in `config/kafka_server_jaas.conf`.
-
-- `admin` / `admin-secret` (Super User) - Defined in static JAAS file.
-- `user` / `password` (Standard User) - Defined via SCRAM (see Integration Tests).
-
-**Ports**:
-
-- `9094`: External access (SASL_PLAINTEXT).
-- `9092`: Internal access (SASL_PLAINTEXT).
-- `9093`: Internal Controller (PLAINTEXT, protected by network).
-
-### 3. Running Examples
-
-Initialize the environment:
+Install dependencies:
 
 ```bash
 poetry install
 ```
 
-Run the demo application:
+### 2. Start Infrastructure
+
+Start the Kafka cluster in Docker:
+
+```bash
+docker-compose up -d --wait
+```
+
+### 3. Bootstrap Cluster (Topics & Users)
+
+Provision the cluster with topics and SCRAM users defined in `config.yml`:
 
 ```bash
 export PYTHONPATH=$PYTHONPATH:.
-poetry run python examples/demo_usage.py
+poetry run python bootstrap/main.py --config config.yml
 ```
 
-_Note: The demo app requires the topic `demo-topic` to be created or auto-creation enabled (default auto-create is enabled)._
+### 4. Run Demo
+
+Verify the setup by running the demo producer/consumer:
+
+```bash
+poetry run python examples/demo_usage.py
+```
 
 ## Architecture
 
@@ -101,6 +103,64 @@ Permissions can be granted to specific Users for specific Topics.
 
 ## Troubleshooting
 
-- **Authentication Failed**: Check `config/kafka_server_jaas.conf` permissions and content.
-- **Connection Refused**: Ensure connecting to port `9094`.
 - **Invalid Response (HTTP)**: You might be connecting to the wrong port (e.g., if you have another service on 9092). Use 9094.
+
+## Bootstrapping
+
+The project includes a Python-based bootstrap service to provision the Kafka cluster with topics, users (SCRAM-SHA-256), and ACLs in a declarative way.
+
+### Usage
+
+Run the bootstrap script using `poetry`:
+
+```bash
+export PYTHONPATH=$PYTHONPATH:.
+poetry run python bootstrap/main.py --config config.yml
+```
+
+### Arguments
+
+- `--config`: Path to the YAML configuration file (default: `config.yml`).
+
+### Configuration (`config.yml`)
+
+The bootstrap logic uses a declarative YAML file to define the desired state. It is idempotent, meaning you can run it multiple times without errors (existing resources are skipped).
+
+**Structure:**
+
+- **genesis_root**: Connection details for the initial "Super User" (usually `admin`) used to execute the bootstrapping commands.
+- **admin**: Definition for a secondary admin user to be created (optional, but good practice).
+- **topics**: List of topics to create (partitions, replication).
+- **users**: List of service users to create with SCRAM credentials and their specific ACLs (Topic permissions).
+
+**Example:**
+
+```yaml
+genesis_root:
+  bootstrap.servers: "localhost:9094"
+  security.protocol: SASL_PLAINTEXT
+  sasl.mechanism: PLAIN
+  sasl.username: admin
+  sasl.password: ${ADMIN_PASSWORD}
+
+admin:
+  bootstrap.servers: "localhost:9094"
+  security.protocol: SASL_PLAINTEXT
+  sasl.mechanism: SCRAM-SHA-256
+  sasl.username: admin
+  sasl.password: ${ADMIN_PASSWORD}
+
+topics:
+  - name: my-topic
+    num_partitions: 3
+    replication_factor: 1
+
+users:
+  - name: my-app-user
+    password: "${MY_APP_PASSWORD}" # Supports env vars
+    topics:
+      - name: my-topic
+        permissions:
+          - operation: WRITE
+            permission_type: ALLOW
+```

@@ -10,7 +10,7 @@ class TestMain(unittest.TestCase):
         self.config_dict = {
             "genesis_root": {
                 "bootstrap.servers": "127.0.0.1:29094",
-                "security.protocol": "PLAINTEXT",
+                "security.protocol": "SASL_PLAINTEXT",
                 "sasl.mechanism": "PLAIN",
                 "sasl.username": "admin",
                 "sasl.password": "admin-secret",
